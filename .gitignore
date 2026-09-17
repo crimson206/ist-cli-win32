@@ -1,0 +1,7 @@
+# Large vendored binaries + built artifacts (regenerated per BUILD-NOTES.md)
+vendor/
+payload/node/
+payload/app/
+payload.tgz
+dist/*.exe
+node_modules/
