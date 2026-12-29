@@ -28,6 +28,22 @@ isesh --version
 isesh --help
 ```
 
+### PowerShell execution policy (Restricted)
+Windows PowerShell defaults to **Restricted** on Windows 10/11, which blocks `.ps1` shims such as
+`npm.ps1` and `claude.ps1`. In an interactive console the installer asks (default **No**):
+```
+[ist-cli] Change execution policy? [y/N]
+```
+**y** runs `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` for your user only. Otherwise
+nothing changes, and you can either run that command later or just use **cmd**, where `isesh`,
+`imessenger`, `npm` and `claude` work as-is. A policy enforced by Group Policy is never changed.
+- Non-interactive opt-in: `$env:IST_SET_EXECUTION_POLICY='1'; irm <install.ps1 url> | iex`
+  (or `& ([scriptblock]::Create((irm <url>))) -SetExecutionPolicy`; opt-out: `-NoExecutionPolicy`).
+- `setup.exe`: an unchecked task in the wizard; silent installs change it only with
+  `/VERYSILENT /MERGETASKS="execpolicy"`.
+- The previous value is saved in `HKCU\Software\IST-CLI\ExecPolicyBefore`; uninstall does not revert it.
+Details and decision logic: [docs/execution-policy.md](docs/execution-policy.md).
+
 ### ⚠️ SmartScreen (unsigned, initial release)
 The installer is **not code-signed yet**, so Windows SmartScreen may show
 *"Windows protected your PC."* This is expected for a new unsigned publisher. To proceed:
@@ -63,6 +79,7 @@ verify the SHA-256 against `ist-cli-setup.exe.sha256`, then run:
 ```cmd
 ist-cli-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
+(add `/MERGETASKS="execpolicy"` to also allow PowerShell scripts for your user — see above.)
 Installs to `C:\Program Files\IST-CLI`. Uninstall via *Apps & features* or
 `"C:\Program Files\IST-CLI\unins000.exe" /VERYSILENT`.
 

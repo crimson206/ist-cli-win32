@@ -75,3 +75,46 @@ wiring is present. The keystroke round-trip is validated in a real console (owne
 
 ## Artifacts / hashes
 - `dist/ist-cli-setup.exe` — proven-stack build (~31.9 MB). sha256 in `dist/ist-cli-setup.exe.sha256`.
+
+---
+
+# S6 — PowerShell execution policy (2026-12-29, installer 0.6.2)
+
+Owner decision 11/03 = C. Design + decision logic: `docs/execution-policy.md`.
+- `install.ps1`: `[y/N]` consent in an interactive console; non-interactive = no change + guidance;
+  opt-in `-SetExecutionPolicy` / `IST_SET_EXECUTION_POLICY=1`, opt-out `-NoExecutionPolicy` / `=0`.
+  New `-SetupPath <exe>` (needs `<exe>.sha256`) for testing without a release. File is now pure ASCII
+  (an em-dash inside a double-quoted string broke parsing under PS 5.1's ANSI decode of `Get-Content -Raw`).
+- `ist-cli.iss`: `[Tasks] execpolicy` (unchecked, shown only when classify = 10);
+  `/VERYSILENT /MERGETASKS="execpolicy"` opts in. Runs via `ExecAsOriginalUser`. Log lines `[execpolicy]` (with `/LOG`).
+- `EP_CLASSIFY`/`EP_SET` are byte-identical to `install.ps1` — `scripts/check-execpolicy-sync.sh`.
+
+Build: winbox, ISCC 6.7.3, scheduled task (SYSTEM) — `Successful compile (2591 s)`.
+`dist/ist-cli-setup.exe` sha256 `3969a997c4f9b450bfce0ea382fde834155ab18d9233b4c27d655544054f198a`.
+
+## Verification (winbox, Win11 Pro, Windows PowerShell 5.1, no pwsh 7)
+Baseline recorded first (`C:\ist-s6-test\baseline-policy.txt`): CurrentUser=RemoteSigned, all else
+Undefined, no Policies keys. After every case: CurrentUser restored to RemoteSigned, GPO keys removed.
+
+| Case | Scenario | Expect | Result |
+|---|---|---|---|
+| T1–T9 | classifier: CU RemoteSigned/Restricted/Undefined(+inherited Process Bypass)/AllSigned/Unrestricted; GPO Machine AllSigned / EnableScripts=0 / RemoteSigned; GPO User Restricted | 0/10/10/10/30/0/20/20/0/20 | all PASS |
+| E1 | exe `/VERYSILENT`, CU=Restricted | unchanged | PASS (classify=10, "task not selected") |
+| E2 | exe `/VERYSILENT /MERGETASKS=execpolicy`, CU=Restricted | RemoteSigned + record | PASS (ExecPolicyBefore=Restricted) |
+| E3 | E2 + GPO MachinePolicy=AllSigned | unchanged | PASS (classify=20) |
+| E4 | install.ps1 non-interactive, CU=Restricted | unchanged + guidance | PASS |
+| E5 | install.ps1 `IST_SET_EXECUTION_POLICY=1` | RemoteSigned + record | PASS |
+| E6 | install.ps1 `-SetExecutionPolicy` + GPO AllSigned | unchanged, GPO guidance | PASS |
+| E7 | install.ps1 `-NoExecutionPolicy` + env=1 | unchanged | PASS |
+| E8 | install.ps1 `-SetExecutionPolicy`, CU=AllSigned | unchanged (explicit) | PASS |
+| I1 | install.ps1 interactive (ssh -tt console), answer `y` | RemoteSigned + record | PASS (ExecPolicyBefore=Restricted) |
+| I2 | interactive, empty answer | unchanged | PASS |
+| I3 | interactive, answer `n` | unchanged | PASS |
+
+Found during verification (fixed in install.ps1, exe unaffected): `[Environment]::UserInteractive`
+is False in an sshd session even with a TTY, so the first I1 run fell to the non-interactive path.
+The check was dropped; ConsoleHost + non-redirected stdin + no `-NonInteractive` decide. E4 re-run
+afterwards: still non-interactive (stdin redirected).
+
+Not verified: the wizard UI (checkbox page / finished-page text) — needs a GUI session;
+PowerShell 7 path (no pwsh on winbox); a separate admin account (over-the-shoulder UAC); Surface.
