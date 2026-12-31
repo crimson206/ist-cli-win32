@@ -6,7 +6,9 @@
 # %APPDATA%\npm is a fresh folder) and a PATH without any existing node / npm-global dir, so claude and
 # codex are "not installed" for it. The user's real npm prefix, PATH and CLIs are not touched.
 # A "real" case keeps the real APPDATA/PATH (existing claude => "already installed").
-param([string]$Case)
+# -PsHost: the PowerShell that runs install.ps1 in P cases (default Windows PowerShell 5.1; e.g. a portable
+#   pwsh.exe unzipped to C:\ist-ai-test\pwsh for PowerShell 7).
+param([string]$Case,[string]$PsHost='powershell.exe')
 $ErrorActionPreference='Continue'; $ProgressPreference='SilentlyContinue'
 $T='C:\ist-ai-test'; $NEW="$T\ist-cli-setup.exe"; $OLD="$T\ist-cli-setup-0.6.3.exe"; $PS1="$T\install.ps1"
 $uk='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{5F3B6D2A-9C41-4E77-AE21-IST-CLI-WIN32}}_is1'
@@ -37,20 +39,27 @@ function RunExe([string]$exe,[string[]]$a){
 function SetupLogAi([string]$f){ if(Test-Path $f){ Select-String -Path $f -Pattern '\[ai\]' | ForEach-Object { '  log| ' + ($_.Line -replace '^\S+ \S+\s+','') } } }
 function RunPs1([string]$argstr,[hashtable]$envs){
   foreach($k in $envs.Keys){ Set-Item "env:$k" $envs[$k] }
-  $cmd = "& ([scriptblock]::Create((Get-Content $PS1 -Raw))) -SetupPath $NEW $argstr"
+  $cmd = "Write-Host ('[ist-cli] host: ' + `$PSVersionTable.PSEdition + ' ' + `$PSVersionTable.PSVersion); & ([scriptblock]::Create((Get-Content $PS1 -Raw))) -SetupPath $NEW $argstr"
   $b64=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
   $sw=[Diagnostics.Stopwatch]::StartNew()
-  $o = & powershell.exe -NoProfile -NonInteractive -EncodedCommand $b64 2>&1 | Out-String
+  $o = & $PsHost -NoProfile -NonInteractive -EncodedCommand $b64 2>&1 | Out-String
   $script:rc=$LASTEXITCODE
   foreach($k in $envs.Keys){ Remove-Item "env:$k" -EA SilentlyContinue }
-  "  install.ps1 $argstr $(($envs.Keys|%{"$_=$($envs[$_])"}) -join ' ') rc=$script:rc ($([int]$sw.Elapsed.TotalSeconds)s)"
+  "  [$(Split-Path $PsHost -Leaf)] install.ps1 $argstr $(($envs.Keys|%{"$_=$($envs[$_])"}) -join ' ') rc=$script:rc ($([int]$sw.Elapsed.TotalSeconds)s)"
   $script:out = ($o -split "`r?`n" | Where-Object { $_ -match 'ist-cli\]' })
   $script:out | ForEach-Object { "  | $_" }
 }
 function OutHas([string]$re){ [bool]($script:out | Where-Object { $_ -match $re }) }
+function HostOk { if($PsHost -match 'pwsh'){ Check "ran under PowerShell 7 (Core)" (OutHas 'host: Core 7\.') } else { Check "ran under Windows PowerShell (Desktop)" (OutHas 'host: Desktop 5\.') } }
 "=== $Case  $(Get-Date -Format o)  $env:COMPUTERNAME  before: $(Inst)"
 $m = LogMark
 switch($Case){
+ # upgrade from the published 0.6.3 (installed first if absent; it has no AI tasks) with a plain /VERYSILENT
+ 'S0' { if((Inst) -notmatch 'installed=0\.6\.3'){ RunExe $OLD ($q+'/MERGETASKS="!execpolicy"'); "  prep: $(Inst)" }
+        Check "start from 0.6.3 ($(Inst))" ((Inst) -match 'installed=0\.6\.3')
+        Iso S0; RunExe $NEW ($q+"/LOG=$T\S0.log"); UnIso; SetupLogAi "$T\S0.log"
+        Check "setup rc=0" ($script:rc -eq 0); Check "upgraded to 0.7.0" ((Inst) -match 'installed=0\.7\.0')
+        Check "claude not installed" (-not (Has claude)); Check "codex not installed" (-not (Has codex)) }
  # /VERYSILENT without any task option: the default-checked AI tasks must NOT install (A rule)
  'S1' { Iso S1; RunExe $NEW ($q+"/LOG=$T\S1.log"); UnIso; SetupLogAi "$T\S1.log"
         Check "setup rc=0" ($script:rc -eq 0); Check "claude not installed" (-not (Has claude)); Check "codex not installed" (-not (Has codex))
@@ -73,11 +82,11 @@ switch($Case){
         Check "setup rc=0" ($script:rc -eq 0); Check "claude not installed" (-not (Has claude)); Check "codex not installed" (-not (Has codex))
         Check "no npm install in this run" (-not ((AiLogSince $m) -match 'installing:')) }
  # install.ps1 without an option: nothing installed, hint printed
- 'P1' { Iso P1; RunPs1 '' @{}; UnIso
+ 'P1' { Iso P1; RunPs1 '' @{}; UnIso; HostOk
         Check "rc=0" ($script:rc -eq 0); Check "claude not installed" (-not (Has claude)); Check "codex not installed" (-not (Has codex))
         Check "no AI CLI warning (nothing requested)" (-not (OutHas 'WARNING: AI CLI')); Check "exe got !claude,!codex (Selected Tasks='$(SelTasks)')" ((SelTasks) -notmatch 'claude|codex') }
  # install.ps1 -WithAI claude,codex
- 'P2' { Iso P2; RunPs1 '-WithAI claude,codex' @{}; UnIso
+ 'P2' { Iso P2; RunPs1 '-WithAI claude,codex' @{}; UnIso; HostOk
         Check "rc=0" ($script:rc -eq 0); Check "claude installed: $(Ver claude)" (Has claude); Check "codex installed: $(Ver codex)" (Has codex)
         Check "report: AI CLI claude/codex versions" ((OutHas 'AI CLI claude: \S') -and (OutHas 'AI CLI codex: \S'))
         Check "login guidance printed" (OutHas 'To log in to the AI CLI') }

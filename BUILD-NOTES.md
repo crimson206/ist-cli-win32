@@ -275,5 +275,40 @@ raw user/machine Path saved. After: uninstalled, 0.6.2 reinstalled, raw Path val
 key re-imported, `%LOCALAPPDATA%\IST-CLI` and `C:\ist-ai-test` removed, build task unregistered. Baseline probe
 identical (diff empty).
 
-Not verified: **Surface** (ssh timed out on 12/31 — host unreachable); PowerShell 7; a second admin account;
-the wizard with an already-installed CLI (covered by S2b/R1 on the silent path, same code).
+Not verified on winbox: a second admin account (known limit, deferred); the wizard with an already-installed CLI
+(covered by S2b/R1 on the silent path, same code). Surface and PowerShell 7: see below.
+
+## Verification (Surface + PowerShell 7, 2026-12-31 evening — same exe f5017991…, commit cd57066)
+Surface = owner's machine (Win11 Home 26300, Windows PowerShell 5.1.26100, no pwsh). Same iso method (per-case
+APPDATA + PATH without node / npm-global dirs); the owner's isesh / claude 2.1.318 / codex 0.162.0 in
+`%APPDATA%\npm` and their logins were not touched (only `--version` was run on them by install.ps1's report).
+PowerShell 7 = official portable zip `PowerShell-7.7.1-win-x64.zip` (GitHub release v7.7.1, sha256
+`8f4c3878…132a48` = release digest), unpacked to `C:\ist-ai-test\pwsh`, not installed, not on PATH, deleted afterwards.
+Suite additions: `-PsHost <pwsh.exe>` runs install.ps1 under that host and checks `$PSVersionTable` (Core 7 / Desktop 5);
+case S0 = upgrade from the published 0.6.3 with a plain `/VERYSILENT`.
+
+| Case | Surface (PS 5.1) | Surface (pwsh 7.7.1) | winbox (pwsh 7.7.1) |
+|---|---|---|---|
+| S0 upgrade 0.6.3 → 0.7.0, plain `/VERYSILENT` | PASS (nothing installed, 0.7.0) | — | — |
+| S1 `/VERYSILENT` no option | PASS | — | — |
+| S2 `/MERGETASKS="claude,codex"` | PASS (2.1.358 / 0.180.0, 26 s) | — | — |
+| S2b rerun → skipped | PASS | — | — |
+| S3 upgrade after S2, stored `claude,codex` not revived | PASS | — | — |
+| P1 install.ps1 no option | PASS | PASS | PASS |
+| P2 install.ps1 `-WithAI claude,codex` | PASS | PASS | PASS |
+| P3 `IST_WITH_AI=codex` | PASS | — | — |
+| F1 unreachable registry → Setup rc=0 + warning | PASS | — | — |
+
+Notes:
+- Surface did not have IST-CLI installed (the S6 restore had removed it), so S0 first installed the published 0.6.3
+  exe (`1f31c91e…`) as test prep, then upgraded; the restore removed it again.
+- Under pwsh, install.ps1's report showed the owner's existing claude 2.1.318 / codex 0.162.0 (first on the registry
+  PATH) — correct; the iso prefix got the fresh installs.
+- Side effect left in place: npm's download cache (`%LOCALAPPDATA%\npm-cache`) on both hosts now also holds the
+  claude-code 2.1.358 / codex 0.180.0 tarballs. Cache only, no installed files.
+- Different-admin elevation (over-the-shoulder): not tested, by instruction — known limit (docs/ai-cli.md).
+
+Baseline and restore: Surface baseline = IST-CLI not installed, no `npm_config_prefix`, no `HKCU\Software\IST-CLI`,
+no `%LOCALAPPDATA%\IST-CLI`, CU=RemoteSigned, raw user/machine Path saved. After: uninstalled, raw Path values written
+back (match=True), baseline probe identical (diff empty). winbox: same as above (0.6.2 reinstalled, probe identical).
+`C:\ist-ai-test` (incl. the portable pwsh) removed on both; no pwsh on either system; winbox stopped.
