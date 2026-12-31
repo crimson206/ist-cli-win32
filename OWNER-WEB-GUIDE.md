@@ -38,7 +38,9 @@ imessenger --help
 - (참고: 일반 PC에서는 UAC 동의창이 뜰 수 있고, 미서명 설치라 SmartScreen이 나오면
   **추가 정보 → 실행**. 이 원라이너는 HTTPS로 받아 SHA-256을 검증하고 mark-of-the-web를 지우므로
   대부분 프롬프트 없이 진행됩니다.)
-- AI CLI(claude 등)는 번들되지 않습니다. 필요시: `npm i -g @anthropic-ai/claude-code`
+- AI CLI(Claude Code, Codex)는 번들되지 않지만 설치 때 함께 깔 수 있습니다(0.7.0부터). 원라이너는 명시했을 때만 깝니다:
+  `$env:IST_WITH_AI='claude,codex'; irm <install.ps1 url> | iex`. 설치 화면에서는 기본으로 체크돼 있습니다.
+  따로 깔려면: `npm i -g @anthropic-ai/claude-code`
 
 ## 제거 (원상복구)
 ```cmd

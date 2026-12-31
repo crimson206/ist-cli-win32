@@ -2,15 +2,16 @@
 ; IST CLI — self-contained Windows installer (Inno Setup)
 ; Bundles: portable Node.js (+ npm) + assembled @ist/* node_modules (+ prebuilt
 ;          node-pty conpty.node) + isesh/imessenger .cmd shims.
-; Does NOT bundle any AI CLI. Registers PATH so the user can, post-install, run:
-;     npm i -g @anthropic-ai/claude-code   (or any AI CLI they choose)
-; and have its global bin resolve on PATH.
+; Does NOT bundle any AI CLI. Optional tasks (0.7.0) install Claude Code / Codex with the bundled
+; npm into the user's %APPDATA%\npm after the main install (build/ai-cli.cmd); skipped if already
+; on PATH; a failure never fails Setup. Registers PATH so npm global CLIs resolve.
 ;
 ; Silent install supported:  ist-cli-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+; Silent installs add an AI CLI only when named explicitly:  /MERGETASKS="claude,codex"
 ; ============================================================================
 
 #define MyAppName "IST CLI"
-#define MyAppVersion "0.6.3"
+#define MyAppVersion "0.7.0"
 #define MyAppPublisher "MicrowiseAI"
 
 [Setup]
@@ -23,7 +24,7 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 DisableDirPage=no
 UsePreviousAppDir=yes
-; S6: never re-select a task (execpolicy) remembered from a previous install - consent is per run.
+; S6: never re-select a task (execpolicy, claude, codex) remembered from a previous install - consent is per run.
 UsePreviousTasks=no
 OutputDir=C:\ist-build
 OutputBaseFilename=ist-cli-setup
@@ -40,6 +41,10 @@ UninstallDisplayName={#MyAppName}
 ; policy is Restricted and NOT enforced by Group Policy. Silent installs never change it unless
 ; /MERGETASKS="execpolicy" is passed. See docs/execution-policy.md.
 Name: "execpolicy"; Description: "Allow PowerShell scripts for my user (Set-ExecutionPolicy -Scope CurrentUser RemoteSigned). Needed for npm / claude in PowerShell; cmd works without it."; GroupDescription: "PowerShell execution policy is Restricted:"; Flags: unchecked; Check: ExecPolicyChangeable
+; AI CLI (owner 12/31) — checked by default in the WIZARD. Silent installs (/VERYSILENT, install.ps1) install one
+; only when it is named in /TASKS or /MERGETASKS (AiWanted below), same rule as execpolicy. Skipped if already on PATH.
+Name: "claude"; Description: "Claude Code  (npm i -g @anthropic-ai/claude-code)"; GroupDescription: "AI CLI - installed for your user with the bundled npm, skipped if already installed. You log in yourself afterwards:"
+Name: "codex"; Description: "Codex  (npm i -g @openai/codex)"; GroupDescription: "AI CLI - installed for your user with the bundled npm, skipped if already installed. You log in yourself afterwards:"
 
 [Files]
 ; Portable Node.js (includes npm/npx)
@@ -48,6 +53,8 @@ Source: "C:\ist-build\payload\node\*"; DestDir: "{app}\node"; Flags: recursesubd
 Source: "C:\ist-build\payload\app\*";  DestDir: "{app}\app";  Flags: recursesubdirs createallsubdirs ignoreversion
 ; Entry-point shims
 Source: "C:\ist-build\payload\bin\*";  DestDir: "{app}\bin";  Flags: recursesubdirs createallsubdirs ignoreversion
+; AI CLI install helper (run as the original user; not on PATH)
+Source: "C:\ist-build\ai-cli.cmd"; DestDir: "{app}\lib"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -66,6 +73,8 @@ var
   EpChecked: Boolean;
   EpCode: Integer;       { Windows PowerShell 5.1 classify result }
   EpPwshCode: Integer;   { PowerShell 7 classify result (0 if absent) }
+  AiSummary: string;     { AI CLI results for the finished page }
+  AiReady: string;       { AI CLIs that are installed now, e.g. "claude" / "claude or codex" }
 
 function PsExe: string;
 begin
@@ -146,13 +155,144 @@ end;
 procedure CurPageChanged(CurPageID: Integer);
 var
   G: string;
+  H: Integer;
 begin
   if CurPageID = wpFinished then
   begin
     G := EpGuidance;
+    if AiSummary <> '' then
+    begin
+      if G <> '' then G := G + #13#10#13#10;
+      G := G + AiSummary;
+    end;
     if G <> '' then
+    begin
       WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + G;
+      { the label keeps the height of the default two paragraphs unless re-measured (text was clipped) }
+      H := WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel);
+    end;
   end;
+end;
+
+{ ---------------------------------------------------------------------------
+  AI CLI (owner 12/31). Wizard: tasks checked by default. Silent: only when named in /TASKS or
+  /MERGETASKS on the command line, so a default-checked task never installs unattended.
+  --------------------------------------------------------------------------- }
+function CmdLineNamesTask(const Name: string): Boolean;
+var
+  I, P: Integer;
+  A, L, Item: string;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    A := ParamStr(I);
+    L := '';
+    if CompareText(Copy(A, 1, 7), '/TASKS=') = 0 then
+      L := Copy(A, 8, Length(A))
+    else if CompareText(Copy(A, 1, 12), '/MERGETASKS=') = 0 then
+      L := Copy(A, 13, Length(A));
+    StringChangeEx(L, '"', '', True);
+    while L <> '' do
+    begin
+      P := Pos(',', L);
+      if P = 0 then P := Length(L) + 1;
+      Item := Trim(Copy(L, 1, P - 1));
+      L := Copy(L, P + 1, Length(L));
+      if (Item <> '') and (Item[1] = '*') then
+        Item := Copy(Item, 2, Length(Item));
+      if CompareText(Item, Name) = 0 then
+        Result := True
+      else if CompareText(Item, '!' + Name) = 0 then
+        Result := False;
+    end;
+  end;
+end;
+
+function AiWanted(const Name: string): Boolean;
+begin
+  Result := WizardIsTaskSelected(Name);
+  if not Result then
+    Log(Format('[ai] %s: task not selected - not installed', [Name]))
+  else if WizardSilent and not CmdLineNamesTask(Name) then
+  begin
+    Log(Format('[ai] %s: silent install without an explicit /TASKS or /MERGETASKS entry - not installed', [Name]));
+    Result := False;
+  end;
+end;
+
+function NextField(var L: string): string;
+var
+  P: Integer;
+begin
+  P := Pos(';', L);
+  if P = 0 then
+  begin
+    Result := L;
+    L := '';
+  end else begin
+    Result := Copy(L, 1, P - 1);
+    L := Copy(L, P + 1, Length(L));
+  end;
+end;
+
+procedure AiAddSummary(const Line: string);
+begin
+  if AiSummary <> '' then AiSummary := AiSummary + #13#10;
+  AiSummary := AiSummary + Line;
+end;
+
+procedure AiInstall(const Name, Title, Pkg: string);
+var
+  RC: Integer;
+  LogPath, ResPath, Line, State, Ver, Where: string;
+  S: AnsiString;
+begin
+  if not AiWanted(Name) then
+    exit;
+  LogPath := ExpandConstant('{localappdata}\IST-CLI\ai-install.log');
+  ResPath := ExpandConstant('{tmp}\ai-' + Name + '.txt');
+  DeleteFile(ResPath);
+  WizardForm.StatusLabel.Caption := 'Installing ' + Title + ' with npm (this can take a few minutes)...';
+  Log(Format('[ai] %s: running ai-cli.cmd (%s), log %s', [Name, Pkg, LogPath]));
+  if not ExecAsOriginalUser(ExpandConstant('{cmd}'),
+      '/d /c ""' + ExpandConstant('{app}\lib\ai-cli.cmd') + '" ' + Name + ' ' + Pkg + ' "' +
+      ExpandConstant('{app}\node') + '" "' + LogPath + '" "' + ResPath + '""',
+      '', SW_HIDE, ewWaitUntilTerminated, RC) then
+    RC := -1;
+  Line := '';
+  if LoadStringFromFile(ResPath, S) then
+    Line := Trim(String(S));
+  Log(Format('[ai] %s: rc=%d result=%s', [Name, RC, Line]));
+  State := NextField(Line);
+  Ver := NextField(Line);
+  Where := Trim(Line);
+  if Where <> '' then
+    Log(Format('[ai] %s: %s %s at %s', [Name, State, Ver, Where]));
+  if (RC = 0) or (RC = 10) then
+  begin
+    if RC = 0 then
+      AiAddSummary(Format('%s installed: %s', [Title, Ver]))
+    else
+      AiAddSummary(Format('%s is already installed: %s (skipped)', [Title, Ver]));
+    if AiReady <> '' then AiReady := AiReady + ' or ';
+    AiReady := AiReady + Name;
+  end else begin
+    if Ver = '' then Ver := Format('exit code %d', [RC]);
+    AiAddSummary(Format('WARNING: %s could not be installed (%s). Setup itself is complete. ' +
+      'Details: %s. Retry later in a new terminal: npm i -g %s', [Title, Ver, LogPath, Pkg]));
+    Log(Format('[ai] %s: WARNING install failed - setup continues', [Name]));
+  end;
+end;
+
+procedure AiApply;
+begin
+  AiInstall('claude', 'Claude Code', '@anthropic-ai/claude-code');
+  AiInstall('codex', 'Codex', '@openai/codex');
+  if AiReady <> '' then
+    AiAddSummary('To log in, open a NEW terminal and run: ' + AiReady + '  (it opens the sign-in on first start).');
+  if AiSummary <> '' then
+    Log('[ai] summary: ' + AiSummary);
 end;
 
 { Case-insensitive substring test for a ';'-delimited path entry }
@@ -214,6 +354,8 @@ begin
     EpApply;
     if EpGuidance <> '' then
       Log('[execpolicy] guidance: ' + EpGuidance);
+    { AI CLI: optional, never fails Setup }
+    AiApply;
   end;
 end;
 

@@ -23,10 +23,16 @@ Local git: `win32-installer` is its own repo (`git init`, no remote). `git remot
 glab = `sisung.kim1` (microwiseai). gh = `crimson206`.
 
 ## Assets (in `dist/` + package root)
-- `dist/ist-cli-setup.exe` — verified 0.5.0 proven-stack build + S6 execution-policy task (installer 0.6.3, ~31.9 MB).
-- `dist/ist-cli-setup.exe.sha256` — `1f31c91ec99b99d660f84fe4c91d15a986653bdbe99dacda05796125d7dc809c`.
+- `dist/ist-cli-setup.exe` — verified 0.5.0 proven-stack build + S6 execution-policy task + AI CLI tasks (installer 0.7.0 candidate, ~32 MB).
+- `dist/ist-cli-setup.exe.sha256` — `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5` (0.7.0 candidate; v0.6.3 = `1f31c91e…809c`).
 - `install.ps1` — one-line bootstrap (download → SHA-256 verify → `/VERYSILENT` → PATH check).
 - `README.md` (GitHub SEO), `RELEASE-NOTES.md` (release body), `scripts/publish-release.sh`.
+
+## Release candidate (NOT published — owner approval required)
+- `v0.7.0`: installer 0.7.0 = optional AI CLI install (Claude Code, Codex) + finished-page text fix. Bundled stack
+  unchanged (0.5.0). `dist/ist-cli-setup.exe` sha256 `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5`,
+  `RELEASE-NOTES.md` updated, `install.ps1` gains `-WithAI` / `IST_WITH_AI`. winbox results: BUILD-NOTES.md "AI CLI install".
+  On approval: `./scripts/publish-release.sh v0.7.0 <commit>` (dry-run) → `IST_PUBLISH_CONFIRM=1 …` → `verify-release.sh v0.7.0`.
 
 ## Published
 - `v0.6.3` (2026-12-31, **Latest**), both channels: installer 0.6.3, exe sha256 `1f31c91e...809c`, tag at `d6e1cbc`.

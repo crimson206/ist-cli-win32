@@ -215,3 +215,65 @@ bundled shim always wins, whatever the version. `{app}\node` likewise comes befo
 Fix options (not implemented): (1) put `{app}\bin` on the user PATH after `%APPDATA%\npm`, or (2) before adding
 it, detect an existing `isesh` on PATH and skip or ask. Also (3) keep `{app}\node` off the PATH, or add it after
 an existing Node, because the shims call `{app}\node\node.exe` by absolute path anyway.
+
+---
+
+# AI CLI install — Claude Code + Codex (2026-12-31, installer 0.7.0 — release candidate, NOT published)
+
+Owner decision 12/31 (`architecture/owner-decisions-pending.md` P2, "AI CLI 함께 설치"). Design: `docs/ai-cli.md`.
+- `build/ist-cli*.iss`: `[Tasks] claude`, `codex` (checked by default, no `unchecked` flag). `MyAppVersion` 0.6.3 → 0.7.0.
+  `AiWanted()`: in a silent run a task counts only if named in `/TASKS=` or `/MERGETASKS=` on the command line
+  (rule A). `AiInstall()` runs `{app}\lib\ai-cli.cmd` via `ExecAsOriginalUser` in `ssPostInstall`, after PATH and S6.
+  Any failure → warning in the finished page / Setup log, Setup still exits 0. `UsePreviousTasks=no` unchanged.
+- `build/ai-cli.cmd` (new, CRLF): detect on PATH (+ `%APPDATA%\npm`, `%USERPROFILE%\.local\bin`) → skip with version
+  (exit 10), else `{app}\node\npm.cmd install -g --prefix "%APPDATA%\npm" <pkg>` (exit 0 / 1 / 2). A batch file, so the
+  PowerShell execution policy does not matter. npm output → `%LOCALAPPDATA%\IST-CLI\ai-install.log`.
+- `install.ps1`: `-WithAI claude,codex` / `IST_WITH_AI`; always passes every AI task explicitly
+  (`/MERGETASKS="!execpolicy,claude,!codex"`); never asks. After install: version per CLI, warning on failure,
+  login guidance (`open a NEW terminal and run: claude or codex`).
+- Fix found by the wizard test: `CurPageChanged(wpFinished)` appended text to `FinishedLabel` without re-measuring, so
+  everything after the default two paragraphs was clipped. That also hid the 0.6.3 S6 guidance (never GUI-tested
+  before). Now `WizardForm.AdjustLabelHeight(FinishedLabel)`.
+
+Build: winbox, ISCC 6.7.3, scheduled task (SYSTEM): `Successful compile (799.6 s)`.
+`dist/ist-cli-setup.exe` 0.7.0 sha256 `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5`
+(0.6.3 kept locally as `dist/ist-cli-setup-0.6.3-prev.exe`, not committed). Harness: `scripts/ai-test/`.
+
+## Verification (winbox, Win11 Pro, final build f5017991…)
+Isolation: "iso" cases run Setup with `APPDATA=C:\ist-ai-test\<case>\appdata` (fresh npm prefix) and a PATH without
+node / npm-global dirs, so claude and codex are absent for the case and docker's own claude 2.1.270 is untouched.
+Packages resolved at test time: Claude Code 2.1.358, codex-cli 0.180.0.
+
+| Case | Run | Expect | Result |
+|---|---|---|---|
+| IA | **wizard**, Enter on every page (defaults), iso | both checked by default; both installed; finished page shows results + login guidance | PASS (screenshots: tasks page both ☑, finished page text complete) |
+| S1 | exe `/VERYSILENT`, no option, iso | nothing installed (rule A) | PASS (log: `silent install without an explicit … entry`) |
+| S2 | exe `/VERYSILENT /MERGETASKS="claude,codex"`, iso | both installed into the iso `%APPDATA%\npm` | PASS (~5 min) |
+| S2b | S2 again (both present) | skipped, version reported, no npm run | PASS (rc=10 ×2) |
+| S3 | **upgrade** after S2 (`Selected Tasks=claude,codex` stored), plain `/VERYSILENT`, iso | previous selection not revived | PASS |
+| P1 | install.ps1, no option, iso | nothing installed, exe gets `!claude,!codex` | PASS |
+| P2 | install.ps1 `-WithAI claude,codex`, iso | both installed, versions + login guidance printed | PASS |
+| P3 | install.ps1 `IST_WITH_AI=codex` (irm\|iex form), iso | codex only | PASS |
+| R1 | install.ps1 `-WithAI claude`, **real** env (docker's claude 2.1.270 on PATH) | skipped, version shown, real npm prefix unchanged | PASS |
+| F1 | exe `/MERGETASKS="codex"` with unreachable npm registry, iso | Setup rc=0, warning, IST CLI installed | PASS |
+| F2 | install.ps1 `-WithAI codex`, unreachable registry, iso | rc=0, `WARNING: AI CLI codex: could not be installed` | PASS |
+| O1 | new install.ps1 + **previous exe 0.6.3**, `-WithAI codex` (info, build 1) | — | exe accepts the unknown task names (rc=0), installs nothing; install.ps1 warns |
+| unit | `ai-cli.cmd` alone: present / bad package / install / rerun | 10 / 1 / 0 / 10 | PASS |
+
+All S/P/R/F cases also passed on the first build (before the finished-page fix); the final build was re-run in full.
+Notes:
+- Inno writes the default-checked task names to `Inno Setup: Selected Tasks` even in a silent run that installed
+  nothing (S1). With `UsePreviousTasks=no` this is never read back (S3).
+- In P cases install.ps1's report reads the registry PATH, so it shows docker's real claude first; correct for a
+  real machine (an existing claude wins and is skipped).
+- Over-the-shoulder elevation (another admin account) would install into that account's `%APPDATA%\npm`
+  (docs/ai-cli.md "Limits"). Not tested (no second account on winbox).
+
+Baseline and restore (winbox): baseline = IST-CLI 0.6.2 installed (Selected Tasks empty), CU=RemoteSigned, empty
+`HKCU\Software\IST-CLI`, `npm_config_prefix=%APPDATA%\npm`, no `%LOCALAPPDATA%\IST-CLI`, npm global = claude + cowsay,
+raw user/machine Path saved. After: uninstalled, 0.6.2 reinstalled, raw Path values written back (match=True),
+key re-imported, `%LOCALAPPDATA%\IST-CLI` and `C:\ist-ai-test` removed, build task unregistered. Baseline probe
+identical (diff empty).
+
+Not verified: **Surface** (ssh timed out on 12/31 — host unreachable); PowerShell 7; a second admin account;
+the wizard with an already-installed CLI (covered by S2b/R1 on the silent path, same code).

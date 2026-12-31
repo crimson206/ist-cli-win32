@@ -13,6 +13,12 @@
   # or, passing parameters:
   & ([scriptblock]::Create((irm <url>/install.ps1))) -SetExecutionPolicy
 
+.EXAMPLE
+  # Also install AI CLIs (Claude Code / Codex) with the bundled npm - only when asked for explicitly:
+  & ([scriptblock]::Create((irm <url>/install.ps1))) -WithAI claude,codex
+  # or, through irm | iex:
+  $env:IST_WITH_AI = 'claude,codex'; irm <url>/install.ps1 | iex
+
 .NOTES
   Unsigned installer (initial release): Windows SmartScreen may warn. This script downloads over
   HTTPS and verifies the SHA-256 before running, then Unblock-File's the payload to avoid the
@@ -25,6 +31,12 @@
   Non-interactive runs never ask and never change it unless -SetExecutionPolicy /
   IST_SET_EXECUTION_POLICY=1 is given. A Group-Policy-enforced policy is never changed.
   See docs/execution-policy.md.
+
+  AI CLI (owner 12/31): this script never asks and installs nothing by default (non-interactive,
+  same rule as S6). -WithAI claude,codex (or IST_WITH_AI=claude,codex) passes the setup.exe tasks
+  /MERGETASKS="claude,codex"; the exe installs each with the bundled npm into %APPDATA%\npm as the
+  current user, skips one that is already on PATH, and never fails the install because of it.
+  Log: %LOCALAPPDATA%\IST-CLI\ai-install.log
 #>
 [CmdletBinding()]
 param(
@@ -38,7 +50,9 @@ param(
   # Explicit consent: set CurrentUser execution policy to RemoteSigned without asking.
   [switch] $SetExecutionPolicy,
   # Explicit refusal: never ask, never change the execution policy (guidance only).
-  [switch] $NoExecutionPolicy
+  [switch] $NoExecutionPolicy,
+  # Explicit opt-in: also install these AI CLIs (claude, codex). Default: none.
+  [string[]] $WithAI
 )
 
 $ErrorActionPreference = 'Stop'
@@ -151,6 +165,21 @@ if ($epTargets.Count -gt 0) {
   }
 }
 
+# --- AI CLI (opt-in only): -WithAI / IST_WITH_AI -> setup.exe tasks ---
+$AiKnown = [ordered]@{ claude = '@anthropic-ai/claude-code'; codex = '@openai/codex' }
+$aiReq = @()
+$aiRaw = @($WithAI)
+if (-not $WithAI -and $env:IST_WITH_AI) { $aiRaw = @($env:IST_WITH_AI) }
+foreach ($a in ($aiRaw -join ',') -split '[,\s]+') {
+  $n = $a.Trim().ToLower()
+  if (-not $n) { continue }
+  if ($AiKnown.Contains($n)) { if ($aiReq -notcontains $n) { $aiReq += $n } }
+  else { Warn "-WithAI: unknown AI CLI '$a' ignored (known: $($AiKnown.Keys -join ', '))." }
+}
+$tasks = @('!execpolicy')
+foreach ($n in $AiKnown.Keys) { if ($aiReq -contains $n) { $tasks += $n } else { $tasks += "!$n" } }
+if ($aiReq.Count -gt 0) { Info "AI CLI: will install if missing: $($aiReq -join ', ')" }
+
 $tmp = Join-Path $env:TEMP ("ist-cli-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $setup = Join-Path $tmp $SetupName
@@ -184,9 +213,10 @@ try {
   # The exe's own execution-policy task is explicitly DESELECTED: the policy is handled here, as
   # the non-elevated user, so HKCU is the right account. "!execpolicy" also overrides a task that
   # an older exe (<= 0.6.2, UsePreviousTasks=yes) remembered from an earlier consented install.
+  # AI CLI tasks are named explicitly either way: "claude" when requested, "!claude" otherwise.
   Info 'installing (silent)...  a UAC prompt may appear'
   $p = Start-Process -FilePath $setup `
-        -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/MERGETASKS="!execpolicy"' `
+        -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/MERGETASKS="' + ($tasks -join ',') + '"') `
         -Verb RunAs -Wait -PassThru
   if ($p.ExitCode -ne 0) { Fail "installer exited with code $($p.ExitCode)." }
 
@@ -211,8 +241,30 @@ try {
   $epLeft = @($epStates | Where-Object { $_.Code -ne 0 })
   if ($epLeft.Count -gt 0) { Show-ExecPolicyGuidance $epLeft }
 
+  # --- AI CLI: report what is on PATH now (the exe installed / skipped the requested ones) ---
+  $aiLog = Join-Path $env:LOCALAPPDATA 'IST-CLI\ai-install.log'
+  $aiReady = @()
+  foreach ($n in $AiKnown.Keys) {
+    $c = Get-Command "$n.cmd","$n.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $v = $null
+    if ($c) {
+      try { $v = & { $ErrorActionPreference = 'Continue'; & $c.Source --version 2>$null | Select-Object -First 1 } } catch {}
+      $aiReady += $n
+    }
+    if ($aiReq -contains $n) {
+      if ($c) { Ok "AI CLI ${n}: $v  ($($c.Source))" }
+      else { Warn "AI CLI ${n}: could not be installed (IST CLI itself is installed). Details: $aiLog  - retry in a new terminal: npm i -g $($AiKnown[$n])" }
+    } elseif ($c) {
+      Info "AI CLI ${n}: already installed ($v)"
+    }
+  }
+
   Info 'open a NEW terminal, then: isesh --help   /   imessenger --help'
-  Info 'AI CLI is not bundled - install one, e.g.:  npm i -g @anthropic-ai/claude-code'
+  if ($aiReady.Count -gt 0) {
+    Info "To log in to the AI CLI, open a NEW terminal and run: $($aiReady -join ' or ')  (sign-in starts on first run)"
+  } else {
+    Info 'AI CLI is not bundled - add one with -WithAI claude,codex (or IST_WITH_AI=claude,codex), or: npm i -g @anthropic-ai/claude-code'
+  }
 }
 catch {
   Fail $_.Exception.Message

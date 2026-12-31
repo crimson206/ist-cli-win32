@@ -3,7 +3,7 @@
 > **Session orchestration for AI coding agents on Windows.** `isesh` manages agent sessions
 > (start/list/rename/state/prompt) over a native **ConPTY** backend; `imessenger` sends messages
 > between sessions (manager → worker). Self-contained: bundles a portable Node.js runtime and the
-> full `@ist` stack — **no global Node required**. Bring your own AI CLI (Claude Code, etc.).
+> full `@ist` stack — **no global Node required**. Optionally installs Claude Code / Codex for you.
 
 <!-- SEO: windows cli installer, isesh, imessenger, ist cli, conpty, ai agent session manager,
      claude code windows, terminal multiplexer windows, one line install powershell -->
@@ -44,6 +44,21 @@ nothing changes, and you can either run that command later or just use **cmd**, 
 - The previous value is saved in `HKCU\Software\IST-CLI\ExecPolicyBefore`; uninstall does not revert it.
 Details and decision logic: [docs/execution-policy.md](docs/execution-policy.md).
 
+### AI CLI (Claude Code, Codex) — optional
+Setup can install **Claude Code** (`@anthropic-ai/claude-code`) and **Codex** (`@openai/codex`) for your user with
+the bundled npm (into `%APPDATA%\npm`). One that is already installed is skipped and its version shown. You log
+in yourself afterwards: open a new terminal and run `claude` (or `codex`).
+- Wizard (`ist-cli-setup.exe` double-click): both are checked by default on the *Select Additional Tasks* page.
+- One-liner / silent installs install them **only when asked**:
+  ```powershell
+  & ([scriptblock]::Create((irm <install.ps1 url>))) -WithAI claude,codex
+  $env:IST_WITH_AI='claude,codex'; irm <install.ps1 url> | iex      # same, for irm | iex
+  ist-cli-setup.exe /VERYSILENT /MERGETASKS="claude,codex"          # setup.exe directly
+  ```
+- A failed AI CLI install (e.g. no network) never fails the IST CLI install: you get a warning, and the npm
+  output is in `%LOCALAPPDATA%\IST-CLI\ai-install.log`. Retry with `npm i -g <package>`.
+- Uninstalling IST CLI leaves the AI CLIs in place. Details: [docs/ai-cli.md](docs/ai-cli.md).
+
 ### ⚠️ SmartScreen (unsigned, initial release)
 The installer is **not code-signed yet**, so Windows SmartScreen may show
 *"Windows protected your PC."* This is expected for a new unsigned publisher. To proceed:
@@ -61,7 +76,7 @@ clears the mark-of-the-web, so running via the script avoids most prompts.)
 
 ## Requirements
 - Windows 10/11 **x64** (win32). Admin rights for install (PATH registration).
-- An AI CLI of your choice (not bundled), e.g.:
+- An AI CLI: Setup can install Claude Code / Codex (see above), or bring your own, e.g.:
   ```cmd
   npm i -g @anthropic-ai/claude-code
   ```
