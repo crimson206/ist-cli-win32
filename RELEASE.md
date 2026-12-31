@@ -29,19 +29,18 @@ glab = `sisung.kim1` (microwiseai). gh = `crimson206`.
 - `install.ps1` — one-line bootstrap (download → SHA-256 verify → `/VERYSILENT` → PATH check).
 - `README.md` (GitHub SEO), `RELEASE-NOTES.md` (release body), `scripts/publish-release.sh`.
 
-## How to publish (after approval)
-1. Owner creates the two public repos (or makes `ist-cli` public).
-2. Tag & publish both channels (script is dry-run by default):
-   ```
-   IST_PUBLISH_CONFIRM=1 ./scripts/publish-release.sh v0.5.0
-   ```
-   (GitLab asset links use `direct_asset_path` so `/permalink/latest/downloads/<name>` resolves.)
+## Published
+- `v0.5.0` (2026-09-17), both channels: installer 0.6.1 (exe sha256 `8f1bae57...`), before S6. Kept as is.
 
-## ★ Owner approval items (exactly what will happen)
-1. **CREATE** GitLab public project `microwiseai/ist-cli-win32` (or flip `microwiseai/ist-cli` to public).
-2. **CREATE** GitHub public repo `crimson206/ist-cli-win32`.
-3. **PUSH** this `win32-installer` repo (source + README) to those remotes (adds `origin`/`mirror`).
-4. **RELEASE** tag `v0.5.0` on BOTH, uploading assets `ist-cli-setup.exe` + `.sha256` + `install.ps1`.
-5. (later) **CODE-SIGN** the installer to remove SmartScreen warnings.
-
-Nothing above is done yet. `publish-release.sh` performs #4 only, and only with `IST_PUBLISH_CONFIRM=1`.
+## Next: v0.6.3 (prepared, owner-approved, waiting for GitLab re-auth)
+Tag `v0.6.3` at `d6e1cbc` on both remotes. Assets are the 0.6.3 exe (sha256 `1f31c91e...809c`), its `.sha256`, and
+the S6 `install.ps1`. Notes: `RELEASE-NOTES.md`. Both channels are published together, never one alone.
+```
+./scripts/publish-release.sh v0.6.3 d6e1cbc                        # dry-run + read-only prechecks
+IST_PUBLISH_CONFIRM=1 ./scripts/publish-release.sh v0.6.3 d6e1cbc  # publish (aborts if any precheck fails)
+./scripts/verify-release.sh v0.6.3                                 # download from both channels, sha256 check
+```
+GitLab method (same as v0.5.0): generic package `packages/generic/win32/<ver>/<name>` + release link
+(`link_type=package`, `direct_asset_path=/<name>`) so `permalink/latest/downloads/<name>` resolves.
+GitHub: release assets, `--verify-tag --latest`.
+One-liner check on winbox: `scripts/s6-test/oneliner-winbox.ps1` (runs the public one-liner and reports the installed version).
