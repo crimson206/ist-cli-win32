@@ -36,6 +36,9 @@ ASSETS=("$SETUP:$NAME" "$SHA:$NAME.sha256" "$INSTALL:install.ps1")
 DRY=1; [ "${IST_PUBLISH_CONFIRM:-0}" = "1" ] && DRY=0
 run() { if [ "$DRY" = "1" ]; then printf 'DRY-RUN $ %s\n' "$*"; else echo "+ $*"; "$@"; fi; }
 fail() { echo "PRECHECK FAIL: $*" >&2; FAILED=1; }
+# GitLab auth = the token saved in glpkg (not glab's own login). It is passed ONLY as an env var of
+# the single glab process; never echoed, traced or written to a file.
+glw() { GITLAB_TOKEN="$(glpkg config get 2>/dev/null)" glab "$@"; }
 
 echo "== IST CLI release $TAG @ $REF  (DRY-RUN=$DRY) =="
 echo "   GitLab canonical: $GL_PROJECT   GitHub mirror: $GH_REPO"
@@ -64,8 +67,11 @@ for r in origin mirror; do
     && echo "ok   $REF is on $r/main" || fail "$REF not on $r/main"
   [ -z "$(git ls-remote --tags "$r" "refs/tags/$TAG")" ] && echo "ok   tag $TAG absent on $r" || fail "tag $TAG already on $r"
 done
-GLUSER="$(glab api user 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin).get("username",""))' 2>/dev/null)"
-[ -n "$GLUSER" ] && echo "ok   glab auth ($GLUSER)" || fail "glab auth: API call failed (token expired? -> glab auth login)"
+GLOUT="$(glw api user 2>&1)"
+GLUSER="$(printf '%s' "$GLOUT" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("username") or "")' 2>/dev/null)"
+if [ -n "$GLUSER" ]; then echo "ok   GitLab auth via glpkg token ($GLUSER)"
+else fail "GitLab auth via glpkg token: $(printf '%s' "$GLOUT" | head -1 | sed -E 's/glpat-[A-Za-z0-9_.-]+/glpat-***/g')"; fi
+unset GLOUT
 gh auth status >/dev/null 2>&1 && echo "ok   gh auth" || fail "gh auth"
 GLREL="$(curl -s -o /dev/null -w '%{http_code}' "https://gitlab.com/api/v4/projects/${GL_ID}/releases/${TAG}")"
 [ "$GLREL" = 404 ] && echo "ok   GitLab release $TAG absent" || fail "GitLab release $TAG check: HTTP $GLREL (exists?)"
@@ -86,11 +92,12 @@ run git push mirror "refs/tags/$TAG"
 # ---------------------------------------------------------------------------
 # 2) GitLab canonical: generic packages + release + package links
 # ---------------------------------------------------------------------------
-for a in "${ASSETS[@]}"; do run glab api --method PUT "$PKG/${a#*:}" --input "${a%%:*}"; done
-run glab release create "$TAG" --repo "$GL_PROJECT" --name "IST CLI ${TAG} (win32)" --notes-file "$NOTES"
+for a in "${ASSETS[@]}"; do run glw api --method PUT "$PKG/${a#*:}" --input "${a%%:*}"; done
+# REST API, not `glab release create` (glab 1.36 fails with "rate: Wait(n=1) exceeds limiter's burst 0")
+run glw api --method POST "projects/${GL_ID}/releases" -f "tag_name=$TAG" -f "name=IST CLI ${TAG} (win32)" -F "description=@$NOTES"
 for a in "${ASSETS[@]}"; do
   n="${a#*:}"
-  run glab api --method POST "projects/${GL_ID}/releases/${TAG}/assets/links" \
+  run glw api --method POST "projects/${GL_ID}/releases/${TAG}/assets/links" \
     -f "name=$n" -f "url=https://gitlab.com/api/v4/$PKG/$n" -f "direct_asset_path=/$n" -f "link_type=package"
 done
 

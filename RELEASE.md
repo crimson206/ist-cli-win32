@@ -1,7 +1,6 @@
 # Public distribution — prep & dry-run (OWNER-GATED)
 
-Everything here is **prepared, not published**. No release/create/push was performed. Actual
-publish requires the owner-approval items below.
+History of the distribution setup. Current releases: see **Published** below.
 
 ## Confirmed one-liners
 **Canonical (GitLab, microwiseai):**
@@ -30,9 +29,18 @@ glab = `sisung.kim1` (microwiseai). gh = `crimson206`.
 - `README.md` (GitHub SEO), `RELEASE-NOTES.md` (release body), `scripts/publish-release.sh`.
 
 ## Published
+- `v0.6.3` (2026-12-31, **Latest**), both channels: installer 0.6.3, exe sha256 `1f31c91e...809c`, tag at `d6e1cbc`.
+  - GitLab: https://gitlab.com/microwiseai/ist-cli-win32/-/releases/v0.6.3 (generic package `win32/0.6.3`)
+  - GitHub: https://github.com/crimson206/ist-cli-win32/releases/tag/v0.6.3
+  - `verify-release.sh v0.6.3`: 16/16 ok (tag + latest URLs, both channels). winbox one-liner: 0.6.2 -> 0.6.3, SHA-256 verified.
 - `v0.5.0` (2026-09-17), both channels: installer 0.6.1 (exe sha256 `8f1bae57...`), before S6. Kept as is.
 
-## Next: v0.6.3 (prepared, owner-approved, waiting for GitLab re-auth)
+## How v0.6.3 was published (repeat for later releases)
+GitLab auth = the token saved in glpkg (`glpkg config get`), passed only as `GITLAB_TOKEN` in the env of each
+glab call (never printed or saved). glab's own login is not used. The GitLab release is created through the REST
+API, because `glab release create` (glab 1.36) fails with "rate: Wait(n=1) exceeds limiter's burst 0". The v0.6.3
+run hit that error after the tags and packages were done, and the remaining steps were finished by hand with the
+same API calls the script now makes.
 Tag `v0.6.3` at `d6e1cbc` on both remotes. Assets are the 0.6.3 exe (sha256 `1f31c91e...809c`), its `.sha256`, and
 the S6 `install.ps1`. Notes: `RELEASE-NOTES.md`. Both channels are published together, never one alone.
 ```
