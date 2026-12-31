@@ -118,3 +118,37 @@ afterwards: still non-interactive (stdin redirected).
 
 Not verified: the wizard UI (checkbox page / finished-page text) — needs a GUI session;
 PowerShell 7 path (no pwsh on winbox); a separate admin account (over-the-shoulder UAC); Surface.
+
+## Verification (Surface, 2026-12-31 — Win11 Home 26300, Windows PowerShell 5.1.26100, no pwsh 7)
+Owner's real machine (`ssh surface`, user `sisun`, elevated sshd token). Owner already had isesh 0.12.0
+and claude 2.1.318 from npm global (`%APPDATA%\npm`). IST-CLI was not installed. Same method as winbox:
+before each case CU=Restricted and `HKCU\Software\IST-CLI` deleted; after each case CU restored to RemoteSigned.
+
+Baseline (recorded first): MachinePolicy/UserPolicy/Process/LocalMachine=Undefined, **CurrentUser=RemoteSigned**,
+no `Policies\...\PowerShell` keys, no `HKCU\Software\IST-CLI`, no `npm_config_prefix`. User and Machine `Path`
+saved as raw REG_EXPAND_SZ strings (Export-Clixml).
+
+| Case | Run | Result |
+|---|---|---|
+| E1 | exe `/VERYSILENT` (fresh) | PASS: classify=10, "task not selected", CU stays Restricted, no record |
+| E2 | exe `/VERYSILENT /MERGETASKS=execpolicy` | PASS: rc=0, CU=RemoteSigned, ExecPolicyBefore=Restricted |
+| E4 | install.ps1 non-interactive, **upgrade over E2** | **FAIL**: CU=RemoteSigned. The exe re-applied the remembered task |
+| E5 | install.ps1 `IST_SET_EXECUTION_POLICY=1`, **upgrade** | **FAIL (record)**: CU=RemoteSigned, but ExecPolicyBefore=RemoteSigned (the original value Restricted is lost) |
+| E4 | install.ps1 non-interactive, clean (uninstalled first) | PASS: unchanged + guidance |
+| E5 | install.ps1 env=1, clean | PASS: RemoteSigned, ExecPolicyBefore=Restricted |
+| I1 | install.ps1 interactive (ssh -tt pty, `y` sent when `[y/N]` appears), clean | PASS: RemoteSigned, ExecPolicyBefore=Restricted |
+
+**Defect (exe, Inno `UsePreviousTasks` defaults to yes):** after one install with `execpolicy` selected,
+`HKLM\...\Uninstall\{...}_is1` stores `Inno Setup: Selected Tasks = execpolicy`. Every later silent upgrade,
+including the exe that install.ps1 starts, selects the task again. The exe then changes a Restricted
+policy without consent and overwrites `ExecPolicyBefore`. winbox did not show it because E3 (GPO, Check=false)
+ran between E2 and E4 and cleared the stored task.
+Proposed fix: `[Setup] UsePreviousTasks=no` in `ist-cli*.iss` (needs a rebuild), plus
+`/MERGETASKS="!execpolicy"` on install.ps1's exe call (fixes the one-liner path without a rebuild).
+
+Restore: IST-CLI uninstalled; user and machine `Path` written back from the saved raw values (match=True,
+ExpandString); `npm_config_prefix` absent; CU=RemoteSigned; `HKCU\Software\IST-CLI` absent. A re-run of the
+baseline probe gave identical output, including isesh 0.12.0 and claude 2.1.318 resolving from `%APPDATA%\npm`.
+`C:\ist-s6-test` and `%TEMP%\ist-cli-*` removed. Note: while IST-CLI was installed (~5 min), `IST-CLI\bin`
+on the system PATH shadowed the owner's npm `isesh` (0.12.0 → 0.5.0). This product issue (system PATH before
+user PATH) is now cleared.
