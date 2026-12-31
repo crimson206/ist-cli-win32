@@ -10,7 +10,7 @@
 ; ============================================================================
 
 #define MyAppName "IST CLI"
-#define MyAppVersion "0.6.2"
+#define MyAppVersion "0.6.3"
 #define MyAppPublisher "MicrowiseAI"
 
 [Setup]
@@ -23,6 +23,8 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 DisableDirPage=no
 UsePreviousAppDir=yes
+; S6: never re-select a task (execpolicy) remembered from a previous install - consent is per run.
+UsePreviousTasks=no
 OutputDir=.
 OutputBaseFilename=ist-cli-setup
 Compression=lzma2/max

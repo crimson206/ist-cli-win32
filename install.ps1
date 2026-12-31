@@ -181,11 +181,12 @@ try {
   Unblock-File -Path $setup -ErrorAction SilentlyContinue
 
   # --- silent install (needs admin; the installer itself is PrivilegesRequired=admin) ---
-  # The exe's own execution-policy task is NOT passed: the policy is handled here, as the
-  # non-elevated user, so HKCU is the right account.
+  # The exe's own execution-policy task is explicitly DESELECTED: the policy is handled here, as
+  # the non-elevated user, so HKCU is the right account. "!execpolicy" also overrides a task that
+  # an older exe (<= 0.6.2, UsePreviousTasks=yes) remembered from an earlier consented install.
   Info 'installing (silent)...  a UAC prompt may appear'
   $p = Start-Process -FilePath $setup `
-        -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' `
+        -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/MERGETASKS="!execpolicy"' `
         -Verb RunAs -Wait -PassThru
   if ($p.ExitCode -ne 0) { Fail "installer exited with code $($p.ExitCode)." }
 

@@ -22,7 +22,12 @@ Windows PowerShell 5.1 on Windows client SKUs defaults to **Restricted**, which 
 | `ist-cli-setup.exe /VERYSILENT` | — | no change (logged with `/LOG`) | `/MERGETASKS="execpolicy"` | (default) |
 
 - `install.ps1` asks *before* the UAC step and applies *after* a successful install, as the
-  non-elevated user. It does not pass the task to the exe.
+  non-elevated user. It explicitly deselects the exe's task (`/MERGETASKS="!execpolicy"`).
+- Consent is per run: the exe sets `UsePreviousTasks=no` (0.6.3+), so a task chosen in an earlier
+  install is never re-selected by a later (silent) upgrade. Exes up to 0.6.2 remembered it
+  (`Inno Setup: Selected Tasks` in the Uninstall key). An upgrade then changed a Restricted policy
+  without consent and overwrote `ExecPolicyBefore`. `install.ps1`'s `!execpolicy` also covers
+  that case when it runs an old exe.
 - The exe runs the change via `ExecAsOriginalUser` (the non-elevated original user), so
   CurrentUser is the real user, not the elevating admin.
 - The exe's checkbox only appears when a change is possible (result `10`). With a Group Policy

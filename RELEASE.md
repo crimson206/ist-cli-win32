@@ -24,8 +24,8 @@ Local git: `win32-installer` is its own repo (`git init`, no remote). `git remot
 glab = `sisung.kim1` (microwiseai). gh = `crimson206`.
 
 ## Assets (in `dist/` + package root)
-- `dist/ist-cli-setup.exe` — verified 0.5.0 proven-stack build + S6 execution-policy task (installer 0.6.2, ~31.9 MB).
-- `dist/ist-cli-setup.exe.sha256` — `3969a997c4f9b450bfce0ea382fde834155ab18d9233b4c27d655544054f198a`.
+- `dist/ist-cli-setup.exe` — verified 0.5.0 proven-stack build + S6 execution-policy task (installer 0.6.3, ~31.9 MB).
+- `dist/ist-cli-setup.exe.sha256` — `1f31c91ec99b99d660f84fe4c91d15a986653bdbe99dacda05796125d7dc809c`.
 - `install.ps1` — one-line bootstrap (download → SHA-256 verify → `/VERYSILENT` → PATH check).
 - `README.md` (GitHub SEO), `RELEASE-NOTES.md` (release body), `scripts/publish-release.sh`.
 

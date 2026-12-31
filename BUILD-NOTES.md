@@ -149,6 +149,69 @@ Proposed fix: `[Setup] UsePreviousTasks=no` in `ist-cli*.iss` (needs a rebuild),
 Restore: IST-CLI uninstalled; user and machine `Path` written back from the saved raw values (match=True,
 ExpandString); `npm_config_prefix` absent; CU=RemoteSigned; `HKCU\Software\IST-CLI` absent. A re-run of the
 baseline probe gave identical output, including isesh 0.12.0 and claude 2.1.318 resolving from `%APPDATA%\npm`.
-`C:\ist-s6-test` and `%TEMP%\ist-cli-*` removed. Note: while IST-CLI was installed (~5 min), `IST-CLI\bin`
-on the system PATH shadowed the owner's npm `isesh` (0.12.0 → 0.5.0). This product issue (system PATH before
-user PATH) is now cleared.
+`C:\ist-s6-test` and `%TEMP%\ist-cli-*` removed. While IST-CLI was installed, the owner's npm `isesh` was
+shadowed. See "Known issue K1" below.
+
+---
+
+# S6 fix — consent is per run (2026-12-31, installer 0.6.3)
+
+Fixes the Surface finding above (silent upgrade re-applied a task remembered from an earlier consented install):
+- (a) `build/ist-cli*.iss`: `[Setup] UsePreviousTasks=no`, `MyAppVersion` 0.6.2 → 0.6.3. Inno still *stores*
+  `Inno Setup: Selected Tasks` but no longer *reads* it back.
+- (b) `install.ps1`: exe call adds `/MERGETASKS="!execpolicy"`. This also protects an upgrade when the release still
+  serves an old exe (<= 0.6.2) over an install that remembers the task.
+
+Build: winbox, ISCC 6.7.3, scheduled task (SYSTEM): `Successful compile (498.9 s)`.
+`dist/ist-cli-setup.exe` 0.6.3 sha256 `1f31c91ec99b99d660f84fe4c91d15a986653bdbe99dacda05796125d7dc809c`
+(0.6.2 kept locally as `dist/ist-cli-setup-0.6.2-prev.exe`, not committed).
+Harness: `scripts/s6-test/` (`full.sh <winbox|surface>`, `suite.ps1`, `drive.py` for `[y/N]` via `ssh -tt`).
+
+## Upgrade cases (new)
+"Prep" = uninstall, CU=Restricted, run the given exe with `/VERYSILENT /MERGETASKS=execpolicy` (consent:
+CU→RemoteSigned, record `ExecPolicyBefore=Restricted` at time A0, `Selected Tasks=execpolicy`), then the user
+reverts CU to Restricted. Then a silent upgrade is run:
+
+| Case | Prep exe | Upgrade | Expect |
+|---|---|---|---|
+| U0a (control) | 0.6.2 | 0.6.2 exe `/VERYSILENT` | bug reproduces (CU→RemoteSigned) |
+| U0b (control) | 0.6.2 | old install.ps1 + 0.6.2 exe | bug reproduces |
+| U1 | 0.6.3 | 0.6.3 exe `/VERYSILENT` | CU Restricted, record unchanged (A0) |
+| U2 | 0.6.3 | new install.ps1 non-interactive (E4) | CU Restricted, record unchanged |
+| U3 | 0.6.3 | new install.ps1 `IST_SET_EXECUTION_POLICY=1` (E5) | RemoteSigned, Before=Restricted |
+| U4 | 0.6.2 | new install.ps1 + 0.6.3 exe, E4 | CU Restricted, record unchanged |
+| U5 | 0.6.2 | new install.ps1 + 0.6.3 exe, E5 | RemoteSigned, Before=Restricted |
+| U6 | 0.6.2 | new install.ps1 + **0.6.2 exe**, E4 (fix b alone) | CU Restricted, record unchanged |
+| U7 | 0.6.2 | new install.ps1 + 0.6.2 exe, E5 | RemoteSigned, Before=Restricted |
+| U8 | 0.6.2 | 0.6.3 exe `/VERYSILENT` (fix a alone) | CU Restricted, record unchanged |
+| IU-n | 0.6.2 | new install.ps1 interactive, answer `n` | CU Restricted, record unchanged |
+| IU-y | 0.6.2 | new install.ps1 interactive, answer `y` | RemoteSigned, Before=Restricted |
+
+## Results — all PASS on both hosts
+| Host | T1–T9 | E1–E8 | U0a/U0b (control) | U1–U8 | I1 (y) / I2 (empty) / I3 (n) | IU-n / IU-y |
+|---|---|---|---|---|---|---|
+| winbox (Win11 Pro, PS 5.1) | PASS | PASS | bug reproduced | PASS | PASS | PASS / PASS |
+| Surface (Win11 Home 26300, PS 5.1) | PASS | PASS | bug reproduced | PASS | PASS | PASS / PASS |
+
+The E1–E8 runs upgrade in place in sequence (no uninstall between), so E3–E8 also run after E2's consent.
+Harness bug found and fixed: IU-n's first run "failed" because the record timestamp A0 lived in the IP process
+and was lost before the separate verify process. The record was in fact unchanged (same timestamp). A0 is now
+kept in `a0.txt`, and IU-n re-runs pass on both hosts.
+
+Baselines and restore:
+- Surface: baseline as above (CU=RemoteSigned, rest Undefined, no GPO keys / IST-CLI key / `npm_config_prefix`,
+  IST-CLI not installed, owner isesh 0.12.0 + claude 2.1.318 via `%APPDATA%\npm`). After: uninstalled, raw Path
+  values restored (match=True). Baseline probe identical (41 lines). `C:\ist-s6-test` removed.
+- winbox: baseline CU=RemoteSigned, rest Undefined, IST-CLI 0.6.2 installed (Selected Tasks empty), empty
+  `HKCU\Software\IST-CLI` key, `npm_config_prefix=%APPDATA%\npm`. After: 0.6.2 reinstalled, raw Path values +
+  npm_config_prefix + empty key restored. Baseline probe identical (45 lines). winbox stopped.
+
+## Known issue K1 — IST-CLI `bin` on the system PATH shadows an existing npm-global `isesh` (not fixed)
+Seen on Surface: with IST-CLI installed, `isesh` resolves to `C:\Program Files\IST-CLI\bin\isesh.cmd` (0.5.0)
+instead of the owner's `%APPDATA%\npm\isesh.cmd` (0.12.0).
+Cause: `CurStepChanged(ssPostInstall)` appends `{app}\node` and `{app}\bin` to the **machine** PATH, while the
+npm global prefix is on the **user** PATH. Windows builds a process PATH as machine first, then user, so the
+bundled shim always wins, whatever the version. `{app}\node` likewise comes before a user-installed Node.
+Fix options (not implemented): (1) put `{app}\bin` on the user PATH after `%APPDATA%\npm`, or (2) before adding
+it, detect an existing `isesh` on PATH and skip or ask. Also (3) keep `{app}\node` off the PATH, or add it after
+an existing Node, because the shims call `{app}\node\node.exe` by absolute path anyway.
