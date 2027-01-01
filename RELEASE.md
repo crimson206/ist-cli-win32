@@ -23,19 +23,20 @@ Local git: `win32-installer` is its own repo (`git init`, no remote). `git remot
 glab = `sisung.kim1` (microwiseai). gh = `crimson206`.
 
 ## Assets (in `dist/` + package root)
-- `dist/ist-cli-setup.exe` — verified 0.5.0 proven-stack build + S6 execution-policy task + AI CLI tasks (installer 0.7.0 candidate, ~32 MB).
-- `dist/ist-cli-setup.exe.sha256` — `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5` (0.7.0 candidate; v0.6.3 = `1f31c91e…809c`).
+- `dist/ist-cli-setup.exe` — verified 0.5.0 proven-stack build + S6 execution-policy task + AI CLI tasks (installer 0.7.0, published, ~32 MB).
+- `dist/ist-cli-setup.exe.sha256` — `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5` (v0.7.0; v0.6.3 = `1f31c91e…809c`).
 - `install.ps1` — one-line bootstrap (download → SHA-256 verify → `/VERYSILENT` → PATH check).
 - `README.md` (GitHub SEO), `RELEASE-NOTES.md` (release body), `scripts/publish-release.sh`.
 
-## Release candidate (NOT published — owner approval required)
-- `v0.7.0`: installer 0.7.0 = optional AI CLI install (Claude Code, Codex) + finished-page text fix. Bundled stack
-  unchanged (0.5.0). `dist/ist-cli-setup.exe` sha256 `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5`,
-  `RELEASE-NOTES.md` updated, `install.ps1` gains `-WithAI` / `IST_WITH_AI`. winbox results: BUILD-NOTES.md "AI CLI install".
-  On approval: `./scripts/publish-release.sh v0.7.0 <commit>` (dry-run) → `IST_PUBLISH_CONFIRM=1 …` → `verify-release.sh v0.7.0`.
-
 ## Published
-- `v0.6.3` (2026-12-31, **Latest**), both channels: installer 0.6.3, exe sha256 `1f31c91e...809c`, tag at `d6e1cbc`.
+- `v0.7.0` (2027-01-01, **Latest**, owner-approved), both channels: installer 0.7.0 = optional AI CLI install
+  (Claude Code, Codex) + finished-page text fix; bundled stack unchanged (0.5.0, Sept bundle). exe sha256
+  `f5017991a31ea8e9e63a144d9e83906f8b9205d7828ee245d684396c522858a5`, tag at `e179ac9`.
+  - GitLab: https://gitlab.com/microwiseai/ist-cli-win32/-/releases/v0.7.0 (generic package `win32/0.7.0`)
+  - GitHub: https://github.com/crimson206/ist-cli-win32/releases/tag/v0.7.0
+  - `verify-release.sh v0.7.0`: 16/16 ok (tag + latest URLs, both channels).
+  - Publish precheck updated for the 0.7.0 dynamic `$tasks = @('!execpolicy')` list (`e179ac9`).
+- `v0.6.3` (2026-12-31), both channels: installer 0.6.3, exe sha256 `1f31c91e...809c`, tag at `d6e1cbc`.
   - GitLab: https://gitlab.com/microwiseai/ist-cli-win32/-/releases/v0.6.3 (generic package `win32/0.6.3`)
   - GitHub: https://github.com/crimson206/ist-cli-win32/releases/tag/v0.6.3
   - `verify-release.sh v0.6.3`: 16/16 ok (tag + latest URLs, both channels). winbox one-liner: 0.6.2 -> 0.6.3, SHA-256 verified.
