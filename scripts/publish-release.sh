@@ -57,7 +57,9 @@ for f in "$SHA" "$INSTALL"; do
   git diff --quiet "$FULL" -- "$f" 2>/dev/null && echo "ok   $f == $REF" || fail "$f differs from $REF"
 done
 [ -z "$(git status --porcelain -- "$SHA" "$INSTALL" build)" ] || fail "uncommitted changes in assets/build"
-grep -q 'MERGETASKS="!execpolicy"' "$INSTALL" && echo "ok   install.ps1 has S6 (!execpolicy)" || fail "install.ps1 lacks S6 fix"
+# S6: install.ps1 always deselects the exe's execpolicy task. <=0.6.3 had a literal MERGETASKS="!execpolicy";
+# 0.7.0+ builds the list dynamically, starting with $tasks = @('!execpolicy').
+grep -Eq "MERGETASKS=\"!execpolicy\"|^\\\$tasks = @\('!execpolicy'\)" "$INSTALL" && echo "ok   install.ps1 has S6 (!execpolicy)" || fail "install.ps1 lacks S6 fix"
 grep -q "^#define MyAppVersion \"$VER\"" build/ist-cli.iss && echo "ok   iss MyAppVersion=$VER" || fail "iss MyAppVersion != $VER"
 grep -q "^# IST CLI $TAG " "$NOTES" && echo "ok   notes title = $TAG" || fail "$NOTES title is not '$TAG'"
 scripts/check-execpolicy-sync.sh >/dev/null && echo "ok   execpolicy SSOT sync" || fail "check-execpolicy-sync failed"
